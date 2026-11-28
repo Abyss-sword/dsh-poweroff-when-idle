@@ -16,6 +16,6 @@ jobs:
       - name: Syntax check
         run: node --check index.js
       - name: State machine tests (fake clock, recording runner)
-        run: node --test test/
+        run: node --test test/controller.test.mjs
       - name: Market index format check
         run: node scripts/validate-market-index.mjs
