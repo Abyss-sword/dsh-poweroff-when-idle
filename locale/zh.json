@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "空闲后自动关机",
+    "description": "所有 DSH 会话空闲下来后自动执行 Windows 关机。默认不武装：只有你发 /poweroff（或让代理代为武装）才生效；/poweroff-status 查看状态，/poweroff-cancel 取消。倒计时期间任何会话重新开工都会自动撤销。限制：仅 Windows；force 与 immediate 会强制关闭其他程序；武装 12 小时未触发自动失效。"
+  }
+}

@@ -1,0 +1,12 @@
+# runtime scratch files
+*.log
+*.bak
+*.bak-*
+# OS files
+.DS_Store
+Thumbs.db
+# editors
+.vscode/
+.idea/
+# dependencies
+node_modules/

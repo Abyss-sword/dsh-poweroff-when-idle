@@ -1,0 +1,7 @@
+# Bundle patch layer: the row loads this package's main entry as the Host half
+# (a plain Cordis plugin). No Client half is needed — arming happens through the
+# `/poweroff` command and two Host tools, and the shutdown itself is a Windows
+# process spawned from the DSH host.
+- insert:
+    - id: dsh-poweroff-when-idle
+      name: 'dsh-poweroff-when-idle'
