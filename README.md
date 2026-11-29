@@ -34,6 +34,10 @@ Plugin Manager to uninstall.
 You can also just say "power off when everything is done" — the agent calls
 `poweroff_when_idle` for you.
 
+The same controls are in the sidebar: open **Power off when idle**, choose the mode, the quiet
+period, and the countdown, then press **Arm**. The panel and the commands drive one state
+machine, so either surface shows what the other did.
+
 ```text
 /poweroff                # default: 90 s of quiet, then a 60 s countdown
 /poweroff force          # countdown that also force-closes blocking programs (/f)

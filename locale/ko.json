@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "유휴 시 자동 종료",
-    "description": "모든 DSH 세션이 유휴 상태가 되면 Windows를 종료합니다. 기본적으로 대기하지 않습니다. /poweroff로 대기(기본 90초 정적 후 60초 카운트다운), /poweroff-status로 상태 확인, /poweroff-cancel로 취소할 수 있으며 에이전트에게 맡길 수도 있습니다. 카운트다운 중 세션이 다시 동작하면 자동으로 취소합니다. 제한: Windows 전용, force와 immediate는 다른 프로그램을 강제 종료합니다, 대기는 12시간 후 만료됩니다."
+    "description": "모든 DSH 세션이 유휴 상태가 되면 Windows를 종료합니다. 사이드바의 '유휴 시 자동 종료' 패널에서도 설정할 수 있습니다. 기본적으로 대기하지 않습니다. /poweroff로 대기(기본 90초 정적 후 60초 카운트다운), /poweroff-status로 상태 확인, /poweroff-cancel로 취소할 수 있으며 에이전트에게 맡길 수도 있습니다. 카운트다운 중 세션이 다시 동작하면 자동으로 취소합니다. 제한: Windows 전용, force와 immediate는 다른 프로그램을 강제 종료합니다, 대기는 12시간 후 만료됩니다."
   }
 }

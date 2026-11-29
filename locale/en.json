@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Power off when idle",
-    "description": "Shuts Windows down once every DSH session is idle. Nothing is armed by default: it takes /poweroff (or asking the agent to arm it); /poweroff-status reports the state and /poweroff-cancel aborts it. Any session that starts working again cancels a pending countdown. Limits: Windows only; force and immediate close other programs; an unused arming expires after 12 hours."
+    "description": "Shuts Windows down once every DSH session is idle. The sidebar panel sets it without a message. Nothing is armed by default: it takes /poweroff (or asking the agent to arm it); /poweroff-status reports the state and /poweroff-cancel aborts it. Any session that starts working again cancels a pending countdown. Limits: Windows only; force and immediate close other programs; an unused arming expires after 12 hours."
   }
 }

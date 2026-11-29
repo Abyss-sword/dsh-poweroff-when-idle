@@ -36,6 +36,9 @@ export const inject = ['tools', 'commands']
 /** Selectable shutdown shapes, in the order the help text lists them. */
 const MODES = ['countdown', 'force', 'immediate']
 
+/** Same-origin JSON endpoint the sidebar panel reads and writes. */
+const API_PATH = '/poweroff-when-idle/api'
+
 /** Windows shows this text in its shutdown notification; keep it ASCII so the code page cannot garble it. */
 const COMMENT = 'DeepSeek Harness finished all tasks'
 
@@ -532,6 +535,139 @@ function parseArmArgs(rawInput) {
   return { request }
 }
 
+/**
+ * Write one uncacheable JSON response.
+ * @param res - the HTTP response.
+ * @param status - the HTTP status code.
+ * @param value - the JSON body.
+ */
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': String(Buffer.byteLength(body)),
+  })
+  res.end(body)
+}
+
+/**
+ * Read one bounded JSON request body.
+ * @param req - the HTTP request.
+ * @param limit - largest accepted body in bytes.
+ * @returns the parsed value, or `{}` for an empty body.
+ */
+function readJsonBody(req, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('request body too large'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      try {
+        resolve(chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch {
+        reject(new Error('invalid JSON body'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+/**
+ * The sidebar panel's same-origin API. It drives the same controller as the
+ * tools and commands, so the panel, the commands, and the agent cannot drift.
+ *
+ * The route is anonymous because the desktop page reaches it without the API
+ * credential; a browser form post cannot set `application/json`, and any request
+ * carrying a foreign `Origin` is refused, so a website cannot arm a shutdown.
+ * @param options - the shared controller plus the platform refusal text.
+ * @returns one HTTP handler for the route.
+ */
+function createApiHandler(options) {
+  const { controller, supported, unsupported } = options
+  return async (req, res) => {
+    if (req.method === 'GET') {
+      sendJson(res, 200, { ok: true, supported, status: controller.status() })
+      return
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405, { allow: 'GET, POST' })
+      res.end()
+      return
+    }
+    const contentType = String(req.headers['content-type'] ?? '').toLowerCase()
+    if (!contentType.startsWith('application/json')) {
+      sendJson(res, 415, { ok: false, error: 'expected application/json' })
+      return
+    }
+    const origin = req.headers.origin
+    if (typeof origin === 'string' && origin !== '') {
+      let originHost = null
+      try {
+        originHost = new URL(origin).host
+      } catch {
+        originHost = null
+      }
+      if (originHost === null || originHost !== req.headers.host) {
+        sendJson(res, 403, { ok: false, error: 'cross-origin request refused' })
+        return
+      }
+    }
+    if (!supported) {
+      sendJson(res, 200, { ok: false, supported: false, message: unsupported, status: controller.status() })
+      return
+    }
+
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: String(error?.message ?? error) })
+      return
+    }
+
+    const action = body?.action
+    if (action === 'status') {
+      sendJson(res, 200, { ok: true, supported, status: controller.status() })
+      return
+    }
+    if (action === 'cancel') {
+      const result = await controller.cancel('sidebar panel')
+      const status = controller.status()
+      const failed = result.aborted.attempted && !result.aborted.ok
+      sendJson(res, 200, {
+        ok: !failed,
+        supported,
+        status,
+        message: failed ? `武装已取消，但撤销系统倒计时失败：${result.aborted.message}` : '已取消武装并撤销倒计时，不会自动关机了。',
+      })
+      return
+    }
+    if (action === 'arm') {
+      const status = controller.arm({
+        mode: body?.mode,
+        graceSeconds: body?.graceSeconds,
+        countdownSeconds: body?.countdownSeconds,
+        expiresMinutes: body?.expiresMinutes,
+        dryRun: body?.dryRun === true,
+        ignoreJobs: body?.ignoreJobs === true,
+        by: 'panel',
+      })
+      sendJson(res, 200, { ok: true, supported, status, message: renderStatus(status) })
+      return
+    }
+    sendJson(res, 400, { ok: false, error: 'unknown action' })
+  }
+}
+
 /** Model-facing schema for `poweroff_when_idle`. */
 const ARM_PARAMETERS = {
   type: 'object',
@@ -704,6 +840,15 @@ export function apply(ctx) {
     description: 'Show whether an automatic shutdown is armed or scheduled',
     handler: () => ({ kind: 'success', text: renderStatus(controller.status()) }),
   })
+
+  // The sidebar panel talks to the same controller over a same-origin route; a
+  // profile without the web carrier (CLI only) simply has no panel.
+  const webServer = ctx.get('webServer')
+  if (webServer !== undefined) {
+    const handler = createApiHandler({ controller, supported, unsupported: UNSUPPORTED })
+    ctx.effect(() => webServer.register({ kind: 'exact', path: API_PATH, auth: 'anonymous', handler }))
+    log('info', `panel API ready at ${API_PATH}`)
+  }
 
   log('info', 'ready: /poweroff arms the shutdown, /poweroff-cancel aborts it')
 }
