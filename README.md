@@ -37,7 +37,6 @@ You can also just say "power off when everything is done" — the agent calls
 The same controls are in the sidebar: open **Power off when idle**, choose the mode, the quiet
 period, and the countdown, then press **Arm**. The panel and the commands drive one state
 machine, so either surface shows what the other did.
-Settings also gains a **Remote connection** page: the desktop build hides the official one, so it fetches the owner login link for signing another browser in.
 
 ```text
 /poweroff                # default: 90 s of quiet, then a 60 s countdown
