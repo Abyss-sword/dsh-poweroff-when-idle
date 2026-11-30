@@ -1,4 +1,4 @@
-# Power off when idle (DSH plugin, v1.0)
+# Auto shutdown (DSH plugin, v1.2)
 
 **[English](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.md) | [日本語](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ja.md) | [한국어](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ko.md) | [简体中文](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.zh.md)**
 
@@ -46,6 +46,7 @@ machine, so either surface shows what the other did.
 /poweroff grace=300      # custom quiet period (seconds) before the countdown starts
 /poweroff --dry-run      # log the exact command line instead of running it
 /poweroff --ignore-jobs  # do not wait for background jobs
+/poweroff at 23:30      # shut down at a local wall-clock time (tomorrow if it already passed)
 ```
 
 Tool parameters mirror the flags: `mode`, `grace_seconds`, `countdown_seconds`,

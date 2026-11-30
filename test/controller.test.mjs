@@ -240,6 +240,57 @@ test('activity during the spawn aborts the countdown that was in flight', async 
   assert.equal(controller.status().armed, true)
 })
 
+test('a clock schedule uses the remaining delay and ignores later activity', async () => {
+  const scheduler = createScheduler()
+  const runner = createRunner()
+  const controller = createController({
+    run: runner.run,
+    log: () => {},
+    setTimeout: scheduler.setTimeout,
+    clearTimeout: scheduler.clearTimeout,
+    now: () => 1_000_000,
+  })
+
+  const at = 1_000_000 + 3_600_000
+  const status = await controller.armAt({ at, by: 'panel' })
+  assert.equal(status.kind, 'clock')
+  assert.equal(status.armed, true)
+  assert.equal(status.scheduledFor, at)
+  assert.deepEqual(runner.calls, [['/s', '/t', '3600', '/c', COMMENT]])
+
+  // A session starting work must not push a wall-clock schedule back.
+  controller.onAgentStatus({ agent: { id: 'session-x' }, status: 'running' })
+  await settle()
+  assert.deepEqual(runner.calls.at(-1), ['/s', '/t', '3600', '/c', COMMENT])
+  assert.equal(controller.status().scheduled, true)
+})
+
+test('a clock schedule refuses a time that already passed', async () => {
+  const { controller } = createHarness()
+  const status = await controller.armAt({ at: Date.now() - 1_000 })
+  assert.equal(status.armed, false)
+  assert.equal(typeof status.lastError, 'string')
+  assert.ok(status.lastError.length > 0)
+})
+
+test('cancel clears a clock schedule', async () => {
+  const scheduler = createScheduler()
+  const runner = createRunner()
+  const controller = createController({
+    run: runner.run,
+    log: () => {},
+    setTimeout: scheduler.setTimeout,
+    clearTimeout: scheduler.clearTimeout,
+    now: () => 1_000_000,
+  })
+  await controller.armAt({ at: 1_000_000 + 60_000 })
+  const result = await controller.cancel('test')
+  assert.equal(result.wasArmed, true)
+  assert.deepEqual(runner.calls.at(-1), ['/a'])
+  assert.equal(controller.status().armed, false)
+  assert.equal(controller.status().kind, 'idle')
+})
+
 test('a disposed agent cannot hold the shutdown forever', async () => {
   const { controller, scheduler, runner } = createHarness()
   controller.onAgentStatus({ agent: { id: 'session-e' }, status: 'running' })

@@ -1,4 +1,4 @@
-# アイドル時の電源オフ（DSH プラグイン、v1.0）
+# 自動シャットダウン（DSH プラグイン、v1.2）
 
 **[日本語](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ja.md) | [English](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.md) | [한국어](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ko.md) | [简体中文](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.zh.md)**
 
@@ -46,6 +46,7 @@ git clone https://github.com/Abyss-sword/dsh-poweroff-when-idle.git
 /poweroff grace=300      # カウントダウン開始前の静穏期間（秒）を指定
 /poweroff --dry-run      # 実行せず、正確なコマンドラインをログに記録
 /poweroff --ignore-jobs  # バックグラウンドジョブを待たない
+/poweroff at 23:30      # 指定時刻にシャットダウン（過ぎていれば翌日）
 ```
 
 ツールのパラメーターはフラグに対応しています：`mode`、`grace_seconds`、

@@ -96,6 +96,8 @@ export function createController(options = {}) {
   let activityEpoch = 0
   const state = {
     armed: false,
+    /** `idle` waits for every session to go quiet; `clock` fires at a wall-clock time. */
+    kind: 'idle',
     mode: 'countdown',
     graceSeconds: DEFAULTS.graceSeconds,
     countdownSeconds: DEFAULTS.countdownSeconds,
@@ -106,6 +108,8 @@ export function createController(options = {}) {
     armedBy: null,
     armedSession: null,
     scheduledAt: 0,
+    /** Wall-clock target of a `clock` schedule, in epoch milliseconds. */
+    scheduledFor: 0,
     lastError: null,
   }
 
@@ -179,11 +183,13 @@ export function createController(options = {}) {
     clearGrace()
     clearExpiry()
     state.armed = false
+    state.kind = 'idle'
     state.armedAt = 0
     state.armedBy = null
     state.armedSession = null
     state.dryRun = false
     state.ignoreJobs = false
+    state.scheduledFor = 0
     log('info', `disarmed (${reason})`)
   }
 
@@ -209,7 +215,7 @@ export function createController(options = {}) {
    * @param reason - event that opened the window, for the log.
    */
   async function fire(reason) {
-    if (!state.armed || state.scheduledAt !== 0) return
+    if (!state.armed || state.kind !== 'idle' || state.scheduledAt !== 0) return
     if (running.size > 0) {
       log('info', `quiet period ended with ${running.size} session(s) running; waiting`)
       return
@@ -252,6 +258,9 @@ export function createController(options = {}) {
    */
   function onActivity(reason) {
     activityEpoch += 1
+    // A clock schedule is deliberately unconditional: the user picked a time and
+    // work that resumes must not push it back.
+    if (state.kind !== 'idle') return
     clearGrace()
     if (state.scheduledAt !== 0) void abortScheduled(reason)
   }
@@ -260,7 +269,7 @@ export function createController(options = {}) {
    * Nothing is running: open the quiet period when armed.
    */
   function onQuiet() {
-    if (!state.armed || state.scheduledAt !== 0) return
+    if (!state.armed || state.kind !== 'idle' || state.scheduledAt !== 0) return
     if (running.size > 0) return
     startGrace('all sessions idle')
   }
@@ -307,6 +316,55 @@ export function createController(options = {}) {
   }
 
   /**
+   * Schedule the shutdown at a wall-clock instant instead of on idleness. The
+   * remaining delay is handed to Windows, so the timer survives this process
+   * exiting; only an explicit cancel stops it.
+   * @param request - `at` epoch milliseconds in the future, plus force and dry-run.
+   * @returns the new state; `lastError` explains a refused target.
+   */
+  async function armAt(request = {}) {
+    state.lastError = null
+    const at = Number(request.at)
+    if (!Number.isFinite(at) || at <= now()) {
+      state.lastError = '定时关机需要一个未来的时间点'
+      return status()
+    }
+    const mode = request.mode === 'force' ? 'force' : 'countdown'
+    const delaySeconds = Math.min(315_359_999, Math.max(0, Math.ceil((at - now()) / SECONDS)))
+    const argv = mode === 'force'
+      ? ['/s', '/f', '/t', String(delaySeconds), '/c', COMMENT]
+      : ['/s', '/t', String(delaySeconds), '/c', COMMENT]
+    const dryRun = request.dryRun === true
+
+    clearGrace()
+    clearExpiry()
+    state.armed = true
+    state.kind = 'clock'
+    state.mode = mode
+    state.dryRun = dryRun
+    state.armedAt = now()
+    state.armedBy = request.by ?? 'panel'
+    state.armedSession = request.sessionId ?? null
+    state.scheduledFor = at
+    state.scheduledAt = 0
+
+    if (dryRun) {
+      log('info', `dry run: would schedule shutdown at ${new Date(at).toISOString()} (${argv.join(' ')})`)
+      return status()
+    }
+    const result = await attempt(argv)
+    if (!result.ok) {
+      state.lastError = result.message
+      log('warn', `could not schedule the shutdown at ${new Date(at).toISOString()}: ${result.message}`)
+      disarm('clock schedule failed')
+      return status()
+    }
+    state.scheduledAt = now()
+    log('info', `shutdown scheduled for ${new Date(at).toISOString()} (${argv.join(' ')})`)
+    return status()
+  }
+
+  /**
    * Stop everything: abort a pending countdown and drop the arming.
    * @param reason - why, for the log.
    * @returns the abort outcome plus whether anything had been armed.
@@ -330,6 +388,7 @@ export function createController(options = {}) {
     }
     return {
       armed: state.armed,
+      kind: state.kind,
       mode: state.mode,
       graceSeconds: state.graceSeconds,
       countdownSeconds: state.countdownSeconds,
@@ -346,6 +405,7 @@ export function createController(options = {}) {
       })),
       scheduled: state.scheduledAt !== 0,
       scheduledAt: state.scheduledAt || null,
+      scheduledFor: state.scheduledFor || null,
       armedAt: state.armedAt || null,
       armedBy: state.armedBy,
       lastError: state.lastError,
@@ -388,6 +448,7 @@ export function createController(options = {}) {
 
   return {
     arm,
+    armAt,
     cancel,
     status,
     onAgentStatus,
@@ -476,13 +537,27 @@ function modeLabel(status) {
  * @returns a user-readable Chinese summary.
  */
 function renderStatus(status) {
+  if (status.kind === 'clock') {
+    const when = status.scheduledFor === null || status.scheduledFor === undefined
+      ? '未知时间'
+      : new Date(status.scheduledFor).toLocaleString('zh-CN', { hour12: false })
+    if (status.scheduled) {
+      return `定时关机已排定：${when} 执行${status.dryRun ? '（演练，不会真的关机）' : ''}。要取消用 /poweroff-cancel。`
+    }
+    if (status.armed) {
+      return `已开启定时关机（演练模式）：计划 ${when} 执行，只记录命令、不会真的关机。`
+    }
+    return status.lastError
+      ? `未开启定时关机：${status.lastError}。`
+      : '未开启定时关机。'
+  }
   if (status.scheduled) {
     return `关机已排定：${modeLabel(status)}。期间只要有任何会话重新开始工作，关机就会被撤销并重新等待；/poweroff-cancel 可彻底取消。`
   }
   if (!status.armed) {
     return status.lastError
-      ? `未武装：上次执行关机失败（${status.lastError}）。`
-      : '未武装：不会有任何自动关机。用 /poweroff 武装。'
+      ? `未开启：上次执行关机失败（${status.lastError}）。`
+      : '未开启：不会有任何自动关机。用 /poweroff 开启。'
   }
   // Background jobs still postpone the shutdown unless this arming ignores them.
   const blockedByJobs = status.ignoreJobs ? 0 : status.runningJobs
@@ -497,7 +572,42 @@ function renderStatus(status) {
       : status.ignoreJobs && status.runningJobs > 0
         ? `（已忽略 ${status.runningJobs} 个后台任务）`
         : ''
-  return `已武装：${waiting}再等 ${status.graceSeconds} 秒无活动就执行「${modeLabel(status)}」${dryRun}${jobDetail}。武装 ${status.expiresMinutes} 分钟后自动失效；/poweroff-cancel 取消。`
+  return `已开启：${waiting}再等 ${status.graceSeconds} 秒无活动就执行「${modeLabel(status)}」${dryRun}${jobDetail}。开启后 ${status.expiresMinutes} 分钟未触发会自动失效；/poweroff-cancel 取消。`
+}
+
+/**
+ * The next occurrence of a local wall-clock time: today when it is still ahead,
+ * otherwise tomorrow.
+ * @param hours - 0..23 local hour.
+ * @param minutes - 0..59 local minute.
+ * @param base - reference instant, defaulting to now.
+ * @returns epoch milliseconds.
+ */
+function nextClockTime(hours, minutes, base = Date.now()) {
+  const target = new Date(base)
+  target.setHours(hours, minutes, 0, 0)
+  let at = target.getTime()
+  if (at <= base) at += 24 * 60 * 60 * 1000
+  return at
+}
+
+/**
+ * Accept `HH:MM` (today or tomorrow, whichever is next) or any ISO 8601 instant.
+ * @param input - the model- or user-supplied time.
+ * @returns epoch milliseconds, or null when the value cannot be read.
+ */
+function parseClockInput(input) {
+  if (typeof input !== 'string') return null
+  const trimmed = input.trim()
+  const clock = /^(\d{1,2}):(\d{2})$/u.exec(trimmed)
+  if (clock !== null) {
+    const hours = Number(clock[1])
+    const minutes = Number(clock[2])
+    if (hours > 23 || minutes > 59) return null
+    return nextClockTime(hours, minutes)
+  }
+  const parsed = Date.parse(trimmed)
+  return Number.isFinite(parsed) ? parsed : null
 }
 
 /**
@@ -506,6 +616,13 @@ function renderStatus(status) {
  * @returns either an error message or the arm request.
  */
 function parseArmArgs(rawInput) {
+  const clock = /^at\s+(\d{1,2}):(\d{2})$/iu.exec(rawInput.trim())
+  if (clock !== null) {
+    const hours = Number(clock[1])
+    const minutes = Number(clock[2])
+    if (hours > 23 || minutes > 59) return { error: '时间格式应为 /poweroff at HH:MM' }
+    return { request: { at: nextClockTime(hours, minutes) } }
+  }
   const request = {}
   for (const token of rawInput.trim().split(/\s+/u).filter(Boolean)) {
     const lower = token.toLowerCase()
@@ -647,21 +764,28 @@ function createApiHandler(options) {
         ok: !failed,
         supported,
         status,
-        message: failed ? `武装已取消，但撤销系统倒计时失败：${result.aborted.message}` : '已取消武装并撤销倒计时，不会自动关机了。',
+        message: failed ? `已关闭，但撤销系统倒计时失败：${result.aborted.message}` : '已关闭自动关机并撤销倒计时，不会自动关机了。',
       })
       return
     }
     if (action === 'arm') {
-      const status = controller.arm({
-        mode: body?.mode,
-        graceSeconds: body?.graceSeconds,
-        countdownSeconds: body?.countdownSeconds,
-        expiresMinutes: body?.expiresMinutes,
-        dryRun: body?.dryRun === true,
-        ignoreJobs: body?.ignoreJobs === true,
-        by: 'panel',
-      })
-      sendJson(res, 200, { ok: true, supported, status, message: renderStatus(status) })
+      const status = body?.kind === 'clock'
+        ? await controller.armAt({
+          at: body?.at,
+          mode: body?.mode,
+          dryRun: body?.dryRun === true,
+          by: 'panel',
+        })
+        : controller.arm({
+          mode: body?.mode,
+          graceSeconds: body?.graceSeconds,
+          countdownSeconds: body?.countdownSeconds,
+          expiresMinutes: body?.expiresMinutes,
+          dryRun: body?.dryRun === true,
+          ignoreJobs: body?.ignoreJobs === true,
+          by: 'panel',
+        })
+      sendJson(res, 200, { ok: status.lastError === null, supported, status, message: renderStatus(status) })
       return
     }
     sendJson(res, 400, { ok: false, error: 'unknown action' })
@@ -780,6 +904,54 @@ export function apply(ctx) {
   })
 
   ctx.tools.register({
+    name: 'poweroff_at',
+    description:
+      'Schedule a Windows shutdown at a local wall-clock time, independent of session idleness. Use it when the user names a time ("shut down at 23:30") instead of asking to power off after the work finishes. Cancel with poweroff_control.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        time: {
+          type: 'string',
+          description: 'Local time as HH:MM (24-hour), or an ISO 8601 instant.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['countdown', 'force'],
+          description: 'force adds /f so other programs are closed at the target time.',
+        },
+        dry_run: {
+          type: 'boolean',
+          description: 'Validate the time and log the command line without scheduling anything.',
+        },
+      },
+      required: ['time'],
+    },
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => [{ type: 'text', text: String(value?.message ?? '') }],
+    },
+    async execute(args) {
+      if (!supported) return { armed: false, supported: false, message: UNSUPPORTED }
+      const at = parseClockInput(args?.time)
+      if (at === null) {
+        return {
+          armed: false,
+          supported: true,
+          message: `无法解析时间「${String(args?.time ?? '')}」：请给 HH:MM（24 小时制）或 ISO 8601 时间。`,
+        }
+      }
+      const status = await controller.armAt({
+        at,
+        mode: args?.mode,
+        dryRun: args?.dry_run === true,
+        by: 'tool',
+      })
+      return { ...status, supported, message: renderStatus(status) }
+    },
+  })
+
+  ctx.tools.register({
     name: 'poweroff_control',
     description:
       'Inspect or cancel the armed automatic shutdown. Use action "status" to report whether a shutdown is armed or scheduled, and "cancel" when the user no longer wants the computer to power off.',
@@ -796,7 +968,7 @@ export function apply(ctx) {
       if (action === 'cancel') {
         const result = await controller.cancel('tool request')
         const status = controller.status()
-        const head = result.wasArmed ? '已取消武装' : '本来就没有武装'
+        const head = result.wasArmed ? '已关闭自动关机' : '本来就没有开启'
         const tail = result.aborted.attempted && !result.aborted.ok ? `；撤销倒计时失败：${result.aborted.message}` : ''
         return { ...status, supported, cancelled: true, message: `${head}${tail}。${renderStatus(status)}` }
       }
@@ -809,10 +981,18 @@ export function apply(ctx) {
     name: 'poweroff',
     description: 'Arm an automatic shutdown for when every DSH session goes idle',
     input: { hint: '[countdown|force|immediate] [倒计时秒数] [--dry-run] [--ignore-jobs]' },
-    handler: (invocation) => {
+    handler: async (invocation) => {
       if (!supported) return { kind: 'error', text: UNSUPPORTED }
       const parsed = parseArmArgs(invocation.rawInput ?? '')
       if (parsed.error !== undefined) return { kind: 'error', text: parsed.error }
+      if (parsed.request.at !== undefined) {
+        const status = await controller.armAt({
+          at: parsed.request.at,
+          by: 'command',
+          sessionId: invocation.agent?.id,
+        })
+        return { kind: status.lastError === null ? 'success' : 'error', text: renderStatus(status) }
+      }
       const status = controller.arm({ ...parsed.request, by: 'command', sessionId: invocation.agent?.id })
       return { kind: 'success', text: renderStatus(status) }
     },
@@ -829,8 +1009,8 @@ export function apply(ctx) {
       return {
         kind: failed ? 'error' : 'success',
         text: failed
-          ? `武装已取消，但撤销系统倒计时失败：${result.aborted.message}。请立即运行 shutdown /a 手动撤销。`
-          : '已取消武装并撤销倒计时，不会自动关机了。',
+          ? `已关闭，但撤销系统倒计时失败：${result.aborted.message}。请立即运行 shutdown /a 手动撤销。`
+          : '已关闭自动关机并撤销倒计时，不会自动关机了。',
       }
     },
   })

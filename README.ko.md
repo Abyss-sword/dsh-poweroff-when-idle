@@ -1,4 +1,4 @@
-# 유휴 상태에서 전원 끄기 (DSH 플러그인, v1.0)
+# 자동 종료 (DSH 플러그인, v1.2)
 
 **[한국어](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ko.md) | [English](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.md) | [日本語](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ja.md) | [简体中文](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.zh.md)**
 
@@ -46,6 +46,7 @@ Manager에서 번들을 삭제하십시오.
 /poweroff grace=300      # 카운트다운 시작 전 유휴 기간(초) 지정
 /poweroff --dry-run      # 실행하지 않고 실제 명령줄을 로그에 기록
 /poweroff --ignore-jobs  # 백그라운드 작업을 기다리지 않음
+/poweroff at 23:30      # 지정 시각에 종료(이미 지났으면 내일)
 ```
 
 도구 매개변수는 플래그와 대응합니다: `mode`, `grace_seconds`, `countdown_seconds`,

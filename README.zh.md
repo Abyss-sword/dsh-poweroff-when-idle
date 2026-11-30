@@ -1,4 +1,4 @@
-# 空闲后自动关机（DSH 插件，v1.0）
+# 自动关机（DSH 插件，v1.2）
 
 **[English](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.md) | [日本語](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ja.md) | [한국어](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.ko.md) | [简体中文](https://github.com/Abyss-sword/dsh-poweroff-when-idle/blob/main/README.zh.md)**
 
@@ -36,6 +36,7 @@ bundle 只插入一个 Host 插件，不需要任何配置。卸载时在插件�
 /poweroff grace=300      # 自定义倒计时开始前的静默期（秒）
 /poweroff --dry-run      # 只记录命令行，不真的执行
 /poweroff --ignore-jobs  # 不等后台任务
+/poweroff at 23:30      # 到点关机（时间已过则按明天算）
 ```
 
 工具参数与命令一一对应：`mode`、`grace_seconds`、`countdown_seconds`、`expires_minutes`、`dry_run`、`ignore_background_jobs`。
