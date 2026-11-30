@@ -699,6 +699,29 @@ function readJsonBody(req, limit = 16 * 1024) {
 }
 
 /**
+ * Whether a mutating request may have come from another site.
+ *
+ * The desktop page posts with `Origin: dsh-app://app`, which *is* this app; a
+ * browser labels a file page or sandboxed frame `null`; and any http(s) origin
+ * whose host differs from this Host is a cross-site request.
+ * @param origin - the request's `Origin` header.
+ * @param host - the request's `Host` header.
+ * @returns true when the request must be refused.
+ */
+function isForeignOrigin(origin, host) {
+  if (typeof origin !== 'string' || origin === '') return false
+  if (origin === 'null') return true
+  let parsed = null
+  try {
+    parsed = new URL(origin)
+  } catch {
+    return true
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+  return parsed.host !== host
+}
+
+/**
  * The sidebar panel's same-origin API. It drives the same controller as the
  * tools and commands, so the panel, the commands, and the agent cannot drift.
  *
@@ -725,18 +748,9 @@ function createApiHandler(options) {
       sendJson(res, 415, { ok: false, error: 'expected application/json' })
       return
     }
-    const origin = req.headers.origin
-    if (typeof origin === 'string' && origin !== '') {
-      let originHost = null
-      try {
-        originHost = new URL(origin).host
-      } catch {
-        originHost = null
-      }
-      if (originHost === null || originHost !== req.headers.host) {
-        sendJson(res, 403, { ok: false, error: 'cross-origin request refused' })
-        return
-      }
+    if (isForeignOrigin(req.headers.origin, req.headers.host)) {
+      sendJson(res, 403, { ok: false, error: 'cross-origin request refused' })
+      return
     }
     if (!supported) {
       sendJson(res, 200, { ok: false, supported: false, message: unsupported, status: controller.status() })
@@ -1022,13 +1036,13 @@ export function apply(ctx) {
   })
 
   // The sidebar panel talks to the same controller over a same-origin route; a
-  // profile without the web carrier (CLI only) simply has no panel.
-  const webServer = ctx.get('webServer')
-  if (webServer !== undefined) {
+  // profile without the web carrier (CLI only) simply has no panel. The service
+  // may activate after this plugin, so wait for it instead of reading it once.
+  ctx.inject(['webServer'], (scope) => {
     const handler = createApiHandler({ controller, supported, unsupported: UNSUPPORTED })
-    ctx.effect(() => webServer.register({ kind: 'exact', path: API_PATH, auth: 'anonymous', handler }))
+    scope.effect(() => scope.webServer.register({ kind: 'exact', path: API_PATH, auth: 'anonymous', handler }))
     log('info', `panel API ready at ${API_PATH}`)
-  }
+  })
 
   log('info', 'ready: /poweroff arms the shutdown, /poweroff-cancel aborts it')
 }
