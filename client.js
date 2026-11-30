@@ -70,7 +70,13 @@ window.__ModuleLoader__.load({
         "clock.action": "开启定时",
         "common.dry": "演练模式：只记录命令，不真的关机",
         "common.ignoreJobs": "忽略后台任务（例如 dev server）",
-        "common.jobsHint": "后台任务仍在运行，会推迟关机；需要忽略就勾选上一项。"
+        "common.jobsHint": "后台任务仍在运行，会推迟关机；需要忽略就勾选上一项。",
+        "remote.title": "远程连接",
+        "remote.hint": "桌面端不显示官方的远程连接页，这里直接取登录链接。链接等同于凭据，进程重启前一直有效，用完建议重启 DSH 使其失效。",
+        "remote.fetch": "获取登录链接",
+        "remote.copy": "复制",
+        "remote.copied": "已复制",
+        "remote.error": "获取失败：{text}"
       },
       "en": {
         "app.title": "Auto shutdown",
@@ -124,7 +130,13 @@ window.__ModuleLoader__.load({
         "clock.action": "Schedule it",
         "common.dry": "Dry run: log the command, do not shut down",
         "common.ignoreJobs": "Ignore background jobs (for example a dev server)",
-        "common.jobsHint": "Background jobs are running and will postpone the shutdown; tick the option above to ignore them."
+        "common.jobsHint": "Background jobs are running and will postpone the shutdown; tick the option above to ignore them.",
+        "remote.title": "Remote connection",
+        "remote.hint": "The desktop build hides the official page, so this fetches the login link directly. Treat it as a credential: it stays valid until the Host process restarts.",
+        "remote.fetch": "Get login link",
+        "remote.copy": "Copy",
+        "remote.copied": "Copied",
+        "remote.error": "Failed: {text}"
       },
       "ja": {
         "app.title": "自動シャットダウン",
@@ -453,6 +465,10 @@ window.__ModuleLoader__.load({
     }
 
     let locale = null
+
+    /** The typed Remote gateway; the remote-connection namespace is mounted by
+     * the shipped client package before it skips its own desktop registration. */
+    let remoteGateway = null
 
     function fill(text, params) {
       if (params === undefined) return text
@@ -964,6 +980,102 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * A replacement for the settings page the desktop build hides: it fetches
+     * the owner login link so another browser can sign in.
+     */
+    function RemoteLinkSection() {
+      const t = useTranslate()
+      const [busy, setBusy] = React.useState(false)
+      const [link, setLink] = React.useState('')
+      const [error, setError] = React.useState('')
+      const [copied, setCopied] = React.useState(false)
+
+      const fetchLink = async () => {
+        setBusy(true)
+        setError('')
+        setCopied(false)
+        try {
+          const connection = remoteGateway === null ? undefined : remoteGateway.remoteConnection
+          if (connection === undefined || connection === null) {
+            throw new Error('remoteConnection is not available in this client')
+          }
+          const value = await connection.loginUrl()
+          setLink(typeof value === 'string' ? value : String(value))
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const copy = async () => {
+        try {
+          await navigator.clipboard.writeText(link)
+          setCopied(true)
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        }
+      }
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 720, padding: '8px 4px' } },
+        h('h2', { style: { margin: 0, fontSize: 16, fontWeight: 650 } }, t('remote.title')),
+        h('p', { style: { margin: 0, fontSize: 13, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 } }, t('remote.hint')),
+        h(
+          'div',
+          { style: { display: 'flex', gap: 10, alignItems: 'center' } },
+          h('button', {
+            type: 'button',
+            disabled: busy,
+            onClick: fetchLink,
+            style: {
+              ...BUTTON,
+              background: 'var(--dsw-alias-brand-primary)',
+              color: 'var(--dsw-alias-bg-base)',
+              opacity: busy ? 0.6 : 1,
+              cursor: busy ? 'default' : 'pointer',
+            },
+          }, busy ? '…' : t('remote.fetch')),
+          link === ''
+            ? null
+            : h('button', {
+              type: 'button',
+              onClick: copy,
+              style: {
+                ...BUTTON,
+                fontWeight: 500,
+                background: 'transparent',
+                color: 'var(--dsw-alias-label-primary)',
+                border: '1px solid var(--dsw-alias-border-l2)',
+              },
+            }, copied ? t('remote.copied') : t('remote.copy')),
+        ),
+        link === ''
+          ? null
+          : h('textarea', {
+            readOnly: true,
+            value: link,
+            rows: 3,
+            onFocus: (event) => event.target.select(),
+            style: {
+              ...INPUT,
+              width: '100%',
+              height: 'auto',
+              padding: 10,
+              resize: 'vertical',
+              fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
+              fontSize: 12,
+              wordBreak: 'break-all',
+            },
+          }),
+        error === ''
+          ? null
+          : h('p', { style: { margin: 0, fontSize: 12.5, color: 'var(--dsw-alias-state-error-primary)' } }, t('remote.error', { text: error })),
+      )
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -978,6 +1090,25 @@ window.__ModuleLoader__.load({
         ctx.effect(() => () => {
           for (const dispose of disposers) dispose()
           locale = null
+        })
+
+        // `remote` may activate after this module; wait for it instead of reading
+        // a possibly absent service once.
+        ctx.inject(['remote'], (scope) => {
+          remoteGateway = scope.remote
+          scope.effect(() => () => {
+            remoteGateway = null
+          })
+          scope.slots.inject('settings.section', () => scope.slots.register({
+            name: 'settings.section',
+            id: 'poweroff-remote-link',
+            order: 26,
+            label: () => {
+              const translate = locale === null ? null : locale.bind(NS)
+              const title = translate === null ? '' : translate('remote.title')
+              return title === '' || title === 'remote.title' ? '远程连接' : title
+            },
+          }, RemoteLinkSection))
         })
 
         const label = () => {
