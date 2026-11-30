@@ -59,12 +59,12 @@
       },
       "versions": [
         {
-          "version": "1.3.1",
-          "publishTimestamp": 1796010025,
+          "version": "1.3.2",
+          "publishTimestamp": 1796011182,
           "source": {
             "type": "git",
             "url": "https://github.com/Abyss-sword/dsh-poweroff-when-idle",
-            "commit": "f4fd0937dc44e8ac42d7620ff0cc132f3d9c4a6a"
+            "commit": "f02fe875f0b48ce59f6351c45df2dc55adb44894"
           },
           "engines": {
             "dsh": "^0.2.3-alpha.2"
