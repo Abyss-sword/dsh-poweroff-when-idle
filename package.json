@@ -1,6 +1,6 @@
 {
   "name": "dsh-poweroff-when-idle",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "DSH plugin: shuts Windows down once every session goes idle, so unattended jobs power the machine off when they finish.",
   "type": "module",
   "license": "MIT",
